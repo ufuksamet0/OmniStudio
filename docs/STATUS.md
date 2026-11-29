@@ -2,7 +2,13 @@
 
 > Sequential rule: 01-NexusAI, 02-Forge, 03-Sentinel, 04-Atlas, 05-Cortex RELEASED v0.6.0. 06-OmniStudio **ACTIVE**. 07-Pulse..10-Aegis BLOCKED until 06 sign-off.
 
-## Current phase: Phase 3 CLOSED (2026-11-29) — benchmark, plugins, retention + contracts
+## Current phase: Phase 4 CLOSED (2026-11-29) — real verification + failure paths + roles
+
+- Server-side media verification: PNG via Pillow, WAV via wave header, MP4 via real ffprobe (codec streams), glTF JSON asset.version==2.0; failures → job `failed` with reason, never stored.
+- Failure paths tested: missing FFmpeg binary → failed with "ffmpeg" detail; 2s timeout on 500-frame video → failed/timeout + allocation freed + workdir gone; cancel running → terminated + freed.
+- Orphan workdir truth: kill -9 / process exit skips daemon `finally` → startup sweep removes `omni-job-*` orphans (tested: sweep + no-new-leak polling).
+- Roles matrix: manage-only (models/workers/plugins/install/asset-delete), member write, viewer read-only (10 endpoints green, 403s correct).
+- 14/14 pytest green.
 
 - Benchmark: pinned model/seed/settings run (`POST /benchmarks`); wall time, output bytes, declared VRAM labeled "no NVML"; reproducibility proven (pinned rerun → byte-identical asset, CAS dedup).
 - Plugins: versioned manifest, semver + api_version + allowlisted ports; `code`/remote fields → 422; duplicate version → 409; manage-only install.

@@ -24,6 +24,68 @@ TRANSITIONS = {
 }
 
 
+def _verify_bytes(data: bytes, mime: str) -> str | None:
+    """Return a failure reason, or None when the bytes check out."""
+    if mime == "image/png":
+        try:
+            from PIL import Image as _I
+            import io as _io
+
+            im = _I.open(_io.BytesIO(data))
+            im.verify()
+            if im.format != "PNG":
+                return "output is not a PNG"
+            return None
+        except Exception as e:
+            return f"PNG verification failed: {e}"
+    if mime == "audio/wav":
+        try:
+            import io as _io
+            import wave as _w
+
+            with _w.open(_io.BytesIO(data), "rb") as w:
+                if w.getnchannels() < 1 or w.getframerate() < 8000:
+                    return "WAV header implausible"
+            return None
+        except Exception as e:
+            return f"WAV verification failed: {e}"
+    if mime == "video/mp4":
+        import tempfile as _tf
+
+        from . import adapters as _ad
+        from . import config as _cfg
+
+        try:
+            with _tf.NamedTemporaryFile(suffix=".mp4", delete=False) as f:
+                f.write(data)
+                path = f.name
+            info = _ad.probe(path, _cfg.FFPROBE_BIN)
+            vstreams = [s for s in info.get("streams", []) if s.get("codec_name")]
+            if not vstreams:
+                return "ffprobe found no streams in MP4"
+            return None
+        except Exception as e:
+            return f"ffprobe verification failed: {e}"
+        finally:
+            try:
+                import os as _os
+
+                _os.remove(path)
+            except Exception:
+                pass
+    if mime == "model/gltf+json":
+        try:
+            import json as _j
+
+            doc = _j.loads(data.decode("utf-8"))
+            if doc.get("asset", {}).get("version") != "2.0":
+                return "glTF asset.version is not 2.0"
+            return None
+        except Exception as e:
+            return f"glTF verification failed: {e}"
+    return f"unsupported mime '{mime}'"
+
+
 def emit(conn: sqlite3.Connection, job_id: str, type: str, payload: dict) -> None:
     row = conn.execute("SELECT COALESCE(MAX(seq),0) FROM job_events WHERE job_id=?", (job_id,)).fetchone()
     conn.execute("INSERT INTO job_events(job_id, seq, type, payload, at) VALUES(?,?,?,?,?)",
@@ -129,6 +191,12 @@ def _monitor(db_path: str, job_id: str, timeout: int, base_dir: str, ffmpeg: str
 def finish_success(conn, job_id: str, data: bytes, mime: str, modality: str, base_dir: str) -> None:
     from . import assets as _a
 
+    # Server-side media verification (real checks, not trust in the worker):
+    # PNG via Pillow, WAV via wave header, MP4 via ffprobe.
+    verify_note = _verify_bytes(data, mime)
+    if verify_note is not None:
+        transition(conn, job_id, "failed", verify_note)
+        return
     try:
         rec = _a.store_asset(conn, base_dir, data, mime, modality,
                              {"job_id": job_id, "adapter": "demo", "at": int(time.time())})
@@ -138,7 +206,10 @@ def finish_success(conn, job_id: str, data: bytes, mime: str, modality: str, bas
     import secrets as _s
 
     oid = "out_" + _s.token_hex(6)
+    import json as _j
+
     conn.execute("INSERT INTO outputs(id, job_id, modality, asset_id, spec, created_at) VALUES(?,?,?,?,?,?)",
-                 (oid, job_id, modality, rec["id"], "{}", int(time.time())))
+                 (oid, job_id, modality, rec["id"],
+                  _j.dumps({"verified_mime": mime, "bytes": len(data)}), int(time.time())))
     conn.commit()
     transition(conn, job_id, "succeeded")

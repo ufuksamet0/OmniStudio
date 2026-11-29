@@ -24,6 +24,23 @@ _conn = None
 _RL: dict = {"buckets": {}}
 
 
+@app.on_event("startup")
+def _startup_sweep() -> None:
+    # Orphaned workdirs (kill -9 / process exit kills daemon monitors before
+    # their finally runs). Sweep ours by prefix; never touch anything else.
+    import glob as _g
+    import os as _os
+    import shutil as _sh
+
+    swept = 0
+    for d in _g.glob(_os.path.join(_os.environ.get("TMPDIR", "/tmp"), "omni-job-*")):
+        if _os.path.isdir(d):
+            _sh.rmtree(d, ignore_errors=True)
+            swept += 1
+    if swept:
+        print(f"startup: swept {swept} orphaned job workdirs")
+
+
 def db():
     global _conn
     if _conn is None:
