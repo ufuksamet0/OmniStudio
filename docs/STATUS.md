@@ -1,0 +1,51 @@
+# OmniStudio — STATUS
+
+> Sequential rule: 01-NexusAI, 02-Forge, 03-Sentinel, 04-Atlas, 05-Cortex RELEASED v0.6.0. 06-OmniStudio **ACTIVE**. 07-Pulse..10-Aegis BLOCKED until 06 sign-off.
+
+## Current phase: Phase 0 (2026-11-29)
+
+Spec: `06-omnistudio.md` (122 lines, authoritative).
+
+## Environment (actual)
+
+- Python 3.12 (`/opt/homebrew/bin/python3.12`), FastAPI 0.115.0/uvicorn/pydantic (venv + pins in Phase 1).
+- **FFmpeg 9.0.2 + ffprobe present** — real media conversion path.
+- No NVIDIA GPU (`nvidia-smi` absent, Apple M2) — no NVML/CUDA; devices declared from host memory, labeled.
+- No torch/ComfyUI/Diffusers/MinIO binaries; redis-server binary exists but no server running (in-process runner first, Redis transport queued).
+- Node v26.5.0 / npm — Next.js console.
+
+## Scope cut (vertical slice first, <3 min, no paid creds)
+
+1. Model registry: revision/checksum/modality/license/VRAM estimate; allowlisted install only (no downloads in slice — local demo models).
+2. Workflow editor (API): typed ports, DAG validation (cycle + port-type rejection), versioned JSON, ComfyUI import with unsupported-node report.
+3. Scheduler: capability + per-device memory match, atomic reservation, priority, bounded retries, cancel.
+4. Worker runtime: isolated subprocess adapters, progress events, cancel, allocation cleanup.
+5. Generation: **deterministic labeled adapters** — PNG (procedural, seeded), WAV (synth), MP4 (FFmpeg from frames — real), glTF (procedural JSON); ComfyUI/Diffusers queued.
+6. Assets: content-addressed (sha256), thumbnails (FFmpeg/Pillow), signed expiring downloads, provenance, no executables.
+7. Benchmark: pinned seed/settings run, wall time, reported VRAM labeled estimated (no NVML), failures recorded.
+8. Plugins: versioned manifest, typed ports, allowlist, admin install, no browser code.
+
+## Architecture (modular monolith first)
+
+FastAPI `services/api` (routers per module, `core/` domain, `adapters/` for media backends), SQLite-WAL local, in-process scheduler + worker subprocesses (Redis/Celery transport queued). GPU devices = declared inventory (Apple Silicon unified memory reported, NVML absent labeled).
+
+## Capability matrix (Phase 0)
+
+| Capability | Status |
+|---|---|
+| Model registry + licenses | implement |
+| Workflow DAG validation + ComfyUI import report | implement |
+| Scheduler (capability/VRAM/priority/cancel) | implement |
+| Worker subprocess + progress + cancel + cleanup | implement |
+| PNG/WAV/gltF deterministic adapters (labeled) | implement |
+| MP4 via real FFmpeg | implement (ffprobe-verified) |
+| Assets CAS + signed expiring URLs | implement |
+| Benchmark pinned runs | implement (VRAM estimated, labeled) |
+| Plugins manifest + allowlist | implement |
+| Real diffusion (ComfyUI/Diffusers/torch) | queued, no GPU/binaries |
+| NVML per-device VRAM | queued, no NVIDIA |
+| Redis/Celery/MinIO/Postgres | queued, typed interfaces |
+
+## Next step
+
+Phase 1: scaffold (FastAPI app, config, keys+roles, SQLite store, pytest, CI, Dockerfiles, base docs) with clean build+test.

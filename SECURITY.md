@@ -1,0 +1,1 @@
+# SECURITY — OmniStudio. Keys hashed, reveal-once, roles enforced server-side. Prompts size-capped, never shell-interpolated. Assets: no executables, path jail. Report: issue with X-Request-ID, route, timestamp.

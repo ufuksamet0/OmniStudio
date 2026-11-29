@@ -1,0 +1,7 @@
+services/api/.venv/
+services/api/.data/
+services/api/*.db
+**/__pycache__/
+**/.pytest_cache/
+apps/web/node_modules/
+apps/web/.next/
