@@ -1,0 +1,29 @@
+== health ==
+{"status":"ok"}
+(keys exist — set ATLAS_KEY)
+== model+worker ==
+model=mdl_8cf8309d3325
+worker=wrk_d3fff4af1db6
+== workflow validate ==
+{"valid":true,"errors":[],"nodes":4,"order":["p","s","g","o"]}
+
+cycle rejected ok
+== generate image ==
+{"id":"job_b310bc15578f","status":"running","worker_id":"wrk_d3fff4af1db6"}
+
+job succeeded
+{"data":[{"seq":1,"type":"progress","payload":{"stage":"plan","pct":10,"detail":""},"at":1795963720},{"seq":2,"type":"progress","payload":{"stage":"render","pct":80,"detail":""},"at":1795963720},{"seq":3,"type":"progress","payload":{"stage":"done","pct":100,"detail":""},"at":1795963720},{"seq":4,"ty
+-rw-r--r--@ 1 ufuksamet  wheel  4256 29 Kas 17:48 /tmp/omni-out.png
+== determinism: same seed → same asset ==
+dedup ok (1 asset for 2 identical jobs)
+== cancel running video ==
+cancel ok
+== idempotency ==
+== benchmark ==
+{"id":"bench_3749f54e813f","status":"succeeded","wall_ms":501,"output_bytes":4256,"vram_reported_mb":2000,"vram_note":"declared by model registry (no NVML on this host)","hardware":"arm64-no-nvml (VRAM declared, not measured)","license":"demo","job_id":"job_56bd2265dbe8"}
+
+== plugin install ==
+{"id":"plg_b8bd0b761b80","name":"upscaler-x","version":"1.0.0","status":"installed"}
+
+plugin code rejected ok
+DEMO_OK

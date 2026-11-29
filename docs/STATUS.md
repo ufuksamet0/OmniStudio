@@ -2,7 +2,14 @@
 
 > Sequential rule: 01-NexusAI, 02-Forge, 03-Sentinel, 04-Atlas, 05-Cortex RELEASED v0.6.0. 06-OmniStudio **ACTIVE**. 07-Pulse..10-Aegis BLOCKED until 06 sign-off.
 
-## Current phase: Phase 4 CLOSED (2026-11-29) — real verification + failure paths + roles
+## Current phase: Phase 5 CLOSED (2026-11-29) — guardrails, backup, hardening
+
+- Rate limit (300 RPM, 429+Retry-After), body cap, security headers, CORS (Phase 1, re-verified).
+- Secrets: reveal-once, hashed, names-only listing, error paths echo nothing (`test_secrets_never_leak`).
+- Backup: `scripts/backup.sh` → WAL checkpoint → DB + assets → tgz + sha256 → restore-to-fresh verified (`BACKUP_OK`, 5 jobs, asset path resolves).
+- Fixed live: manifest self-inclusion (excluded); `assets/assets` double-nesting (`_base_dir` now flat, `assets.py` owns the subdir); verified flat layout + restore path.
+- Hardening: non-root alpine + ffmpeg Dockerfile, HEALTHCHECK, compose (api, volume), audit trail test.
+- 16/16 pytest green.
 
 - Server-side media verification: PNG via Pillow, WAV via wave header, MP4 via real ffprobe (codec streams), glTF JSON asset.version==2.0; failures → job `failed` with reason, never stored.
 - Failure paths tested: missing FFmpeg binary → failed with "ffmpeg" detail; 2s timeout on 500-frame video → failed/timeout + allocation freed + workdir gone; cancel running → terminated + freed.

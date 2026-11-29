@@ -167,8 +167,8 @@ MODALITIES = ("image", "audio", "video", "model3d")
 def _base_dir() -> str:
     import os as _os
 
-    return _os.environ.get("ASSET_DIR", "") or _os.path.join(
-        _os.environ.get("DATA_DIR", config.DATA_DIR), "assets")
+    # assets.py appends the 'assets' subdir itself; base stays flat.
+    return _os.environ.get("ASSET_DIR", "") or _os.environ.get("DATA_DIR", config.DATA_DIR)
 
 
 class ModelIn(BaseModel):

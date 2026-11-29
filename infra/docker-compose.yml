@@ -1,0 +1,13 @@
+services:
+  api:
+    build: ../services/api
+    image: omnistudio-api:0.5.0
+    ports: ["8092:8092"]
+    environment:
+      ADDR: ":8092"
+      DATA_DIR: /data
+      ASSET_DIR: /data/assets
+    volumes: [omni-data:/data]
+    restart: unless-stopped
+volumes:
+  omni-data: {}
