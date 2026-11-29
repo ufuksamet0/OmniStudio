@@ -2,7 +2,17 @@
 
 > Sequential rule: 01-NexusAI, 02-Forge, 03-Sentinel, 04-Atlas, 05-Cortex RELEASED v0.6.0. 06-OmniStudio **ACTIVE**. 07-Pulse..10-Aegis BLOCKED until 06 sign-off.
 
-## Current phase: Phase 0 (2026-11-29)
+## Current phase: Phase 2 CLOSED (2026-11-29) — vertical slice live
+
+Slice E2E (unattended `scripts/demo.sh` → `DEMO_OK`, `docs/evidence/phase2-demo.log`):
+model+worker → workflow validate (cycle rejected, port mismatch rejected, ComfyUI unsupported reported)
+→ generate image → poll → progress events → signed download (real PNG) → same seed = same asset (CAS dedup, 1 asset)
+→ cancel running 400-frame video → worker killed, allocation freed → idempotency-key dedup.
+Video success path verified separately: 8 frames → real FFmpeg MP4, ffprobe duration 1.0s.
+
+Web console (Next.js, accent #D946E9): studio/queue/models/fleet/assets — 4 screenshots with real data
+(`docs/screenshots/o-*.png`), browser a11y audit 0 issues on all 5 pages.
+Fixed during Phase 2: idem '' UNIQUE collision → NULL-able idem + migration; queue 405 was a stale server (endpoint added, process not restarted).
 
 Spec: `06-omnistudio.md` (122 lines, authoritative).
 

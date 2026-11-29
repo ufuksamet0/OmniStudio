@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS jobs(
   model_id TEXT NOT NULL DEFAULT '', spec TEXT NOT NULL DEFAULT '{}',
   status TEXT NOT NULL DEFAULT 'queued', failure TEXT NOT NULL DEFAULT '',
   priority INTEGER NOT NULL DEFAULT 0, worker_id TEXT NOT NULL DEFAULT '',
-  seed INTEGER NOT NULL DEFAULT 0, idem TEXT NOT NULL DEFAULT '',
+  seed INTEGER NOT NULL DEFAULT 0, idem TEXT DEFAULT NULL,
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
   UNIQUE(idem));
 CREATE TABLE IF NOT EXISTS workers(
@@ -61,7 +61,28 @@ def connect(data_dir: str) -> sqlite3.Connection:
     conn = sqlite3.connect(os.path.join(data_dir, "omni.db"), check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
+    _migrate(conn)
     return conn
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    # idem '' → NULL: empty-string keys collide under UNIQUE. Rebuild once.
+    info = {r[1]: r for r in conn.execute("PRAGMA table_info(jobs)").fetchall()}
+    if info and info["idem"][3] == 1:  # notnull flag
+        conn.execute("ALTER TABLE jobs RENAME TO jobs_old")
+        conn.execute("""CREATE TABLE jobs(
+          id TEXT PRIMARY KEY, workflow_id TEXT NOT NULL DEFAULT '', modality TEXT NOT NULL,
+          model_id TEXT NOT NULL DEFAULT '', spec TEXT NOT NULL DEFAULT '{}',
+          status TEXT NOT NULL DEFAULT 'queued', failure TEXT NOT NULL DEFAULT '',
+          priority INTEGER NOT NULL DEFAULT 0, worker_id TEXT NOT NULL DEFAULT '',
+          seed INTEGER NOT NULL DEFAULT 0, idem TEXT DEFAULT NULL,
+          created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE(idem))""")
+        conn.execute("""INSERT INTO jobs(id, workflow_id, modality, model_id, spec, status, failure,
+          priority, worker_id, seed, idem, created_at, updated_at)
+          SELECT id, workflow_id, modality, model_id, spec, status, failure, priority, worker_id,
+          seed, NULLIF(idem,''), created_at, updated_at FROM jobs_old""")
+        conn.execute("DROP TABLE jobs_old")
+        conn.commit()
 
 
 def audit(conn: sqlite3.Connection, actor: str, action: str, ref: str = "") -> None:

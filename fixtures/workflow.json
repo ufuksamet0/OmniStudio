@@ -1,0 +1,2 @@
+{"nodes": [{"id": "p", "type": "prompt"}, {"id": "s", "type": "seed"}, {"id": "g", "type": "generate_image"}, {"id": "o", "type": "output"}],
+ "edges": [{"from": "p", "to": "g", "port": "prompt"}, {"from": "s", "to": "g", "port": "seed"}, {"from": "g", "to": "o", "port": "image"}]}

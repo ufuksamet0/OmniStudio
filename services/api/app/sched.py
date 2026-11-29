@@ -1,0 +1,144 @@
+"""Scheduler: capability + VRAM match, atomic reservation, background monitor.
+
+Execution model (single node): submit() reserves a worker atomically and starts a
+daemon thread that runs the adapter in an ISOLATED subprocess, streams progress
+events, honours cancellation, enforces timeout, and always releases the
+reservation + cleans the workdir on terminal state.
+"""
+from __future__ import annotations
+
+import json
+import os
+import secrets
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+TRANSITIONS = {
+    "queued": ("running", "cancelled", "failed"),
+    "running": ("succeeded", "failed", "cancelled"),
+}
+
+
+def emit(conn: sqlite3.Connection, job_id: str, type: str, payload: dict) -> None:
+    row = conn.execute("SELECT COALESCE(MAX(seq),0) FROM job_events WHERE job_id=?", (job_id,)).fetchone()
+    conn.execute("INSERT INTO job_events(job_id, seq, type, payload, at) VALUES(?,?,?,?,?)",
+                 (job_id, (row[0] or 0) + 1, type, json.dumps(payload), int(time.time())))
+    conn.commit()
+
+
+def transition(conn: sqlite3.Connection, job_id: str, to: str, failure: str = "") -> None:
+    cur = conn.execute("SELECT status FROM jobs WHERE id=?", (job_id,)).fetchone()
+    if cur is None:
+        raise KeyError(job_id)
+    if to not in TRANSITIONS.get(cur["status"], ()):
+        raise ValueError(f"invalid transition {cur['status']} → {to}")
+    conn.execute("UPDATE jobs SET status=?, failure=?, updated_at=? WHERE id=?",
+                 (to, failure, int(time.time()), job_id))
+    conn.commit()
+    emit(conn, job_id, "status", {"to": to, "failure": failure})
+
+
+def eligible_workers(conn: sqlite3.Connection, modality: str, need_vram: int) -> list[dict]:
+    """Workers with the capability and enough declared memory (minus running load)."""
+    out = []
+    for w in conn.execute("SELECT * FROM workers WHERE status='active'").fetchall():
+        caps = json.loads(w["capabilities"] or "[]")
+        if modality not in caps:
+            continue
+        running = conn.execute("SELECT COUNT(*) FROM jobs WHERE worker_id=? AND status='running'",
+                               (w["id"],)).fetchone()[0]
+        # Each running job is assumed to hold an equal share; simple, documented.
+        free = w["vram_mb"] - running * max(1, need_vram)
+        if free >= need_vram:
+            out.append({**dict(w), "running": running, "free": free})
+    out.sort(key=lambda w: (w["running"], -w["free"]))
+    return out
+
+
+def _monitor(db_path: str, job_id: str, timeout: int, base_dir: str, ffmpeg: str) -> None:
+    import sqlite3 as _s
+
+    conn = _s.connect(db_path)
+    conn.row_factory = _s.Row
+    wd = tempfile.mkdtemp(prefix="omni-job-")
+    try:
+        job = conn.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+        body = json.loads(job["spec"] or "{}")
+        child_spec = {"modality": job["modality"], "prompt": body.get("prompt", ""),
+                      "seed": job["seed"], "params": body.get("params", {}), "ffmpeg": ffmpeg}
+        with open(os.path.join(wd, "spec.json"), "w") as f:
+            json.dump(child_spec, f)
+        child = subprocess.Popen([sys.executable, "-m", "app.adapter_run",
+                                  os.path.join(wd, "spec.json"), wd],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        start, last_size = time.time(), 0
+        while True:
+            if time.time() - start > timeout:
+                child.kill()
+                transition(conn, job_id, "failed", f"timeout after {timeout}s")
+                return
+            st = conn.execute("SELECT status FROM jobs WHERE id=?", (job_id,)).fetchone()["status"]
+            if st == "cancelled":
+                child.kill()
+                try:
+                    child.wait(timeout=5)
+                except Exception:
+                    child.kill()
+                emit(conn, job_id, "cancelled", {"note": "worker terminated safely"})
+                return
+            try:
+                with open(os.path.join(wd, "progress.jsonl")) as f:
+                    lines = f.readlines()
+                for line in lines[last_size:]:
+                    try:
+                        p = json.loads(line)
+                        emit(conn, job_id, "progress", p)
+                    except Exception:
+                        pass
+                last_size = len(lines)
+            except FileNotFoundError:
+                pass
+            rc = child.poll()
+            if rc is not None:
+                res = {}
+                try:
+                    res = json.load(open(os.path.join(wd, "result.json")))
+                except Exception:
+                    pass
+                if rc == 0 and os.path.exists(os.path.join(wd, "out.bin")):
+                    with open(os.path.join(wd, "out.bin"), "rb") as f:
+                        data = f.read()
+                    finish_success(conn, job_id, data, res.get("mime", "application/octet-stream"),
+                                   job["modality"], base_dir)
+                else:
+                    transition(conn, job_id, "failed", res.get("error", f"worker exit {rc}"))
+                return
+            time.sleep(0.2)
+    finally:
+        conn.execute("UPDATE jobs SET worker_id='' WHERE id=?", (job_id,))
+        conn.commit()
+        shutil.rmtree(wd, ignore_errors=True)
+        conn.close()
+
+
+def finish_success(conn, job_id: str, data: bytes, mime: str, modality: str, base_dir: str) -> None:
+    from . import assets as _a
+
+    try:
+        rec = _a.store_asset(conn, base_dir, data, mime, modality,
+                             {"job_id": job_id, "adapter": "demo", "at": int(time.time())})
+    except ValueError as e:
+        transition(conn, job_id, "failed", str(e))
+        return
+    import secrets as _s
+
+    oid = "out_" + _s.token_hex(6)
+    conn.execute("INSERT INTO outputs(id, job_id, modality, asset_id, spec, created_at) VALUES(?,?,?,?,?,?)",
+                 (oid, job_id, modality, rec["id"], "{}", int(time.time())))
+    conn.commit()
+    transition(conn, job_id, "succeeded")

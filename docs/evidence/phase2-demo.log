@@ -1,0 +1,22 @@
+== health ==
+{"status":"ok"}
+(keys exist — set ATLAS_KEY)
+== model+worker ==
+model=mdl_741f1c64b1d0
+worker=wrk_3cc15c224120
+== workflow validate ==
+{"valid":true,"errors":[],"nodes":4,"order":["p","s","g","o"]}
+
+cycle rejected ok
+== generate image ==
+{"id":"job_1abd1aeec6b9","status":"running","worker_id":"wrk_3cc15c224120"}
+
+job succeeded
+{"data":[{"seq":1,"type":"progress","payload":{"stage":"plan","pct":10,"detail":""},"at":1795962988},{"seq":2,"type":"progress","payload":{"stage":"render","pct":80,"detail":""},"at":1795962988},{"seq":3,"type":"progress","payload":{"stage":"done","pct":100,"detail":""},"at":1795962988},{"seq":4,"ty
+-rw-r--r--@ 1 ufuksamet  wheel  4256 29 Kas 17:36 /tmp/omni-out.png
+== determinism: same seed → same asset ==
+dedup ok (1 asset for 2 identical jobs)
+== cancel running video ==
+cancel ok
+== idempotency ==
+DEMO_OK
