@@ -1,5 +1,5 @@
 openapi: 3.1.0
-info: {title: OmniStudio, version: 0.3.0}
+info: {title: OmniStudio, version: 0.6.0}
 servers: [{url: http://localhost:8092}]
 paths:
   /healthz: {get: {responses: {'200': {description: ok}}}}
@@ -26,3 +26,7 @@ paths:
   /plugins/install: {post: {responses: {'201': {}, '409': {}, '422': {}}}}
   /plugins: {get: {responses: {'200': {}}}}
   /settings: {get: {responses: {'200': {description: limits + retention}}}}
+  /keys:
+    get: {responses: {'200': {description: prefixes only}}}
+  /keys/{id}:
+    delete: {responses: {'200': {}, '404': {}, '409': {description: last key}}}

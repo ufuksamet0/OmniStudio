@@ -80,3 +80,12 @@ FastAPI `services/api` (routers per module, `core/` domain, `adapters/` for medi
 ## Next step
 
 Phase 1: scaffold (FastAPI app, config, keys+roles, SQLite store, pytest, CI, Dockerfiles, base docs) with clean build+test.
+
+## Phase 6 (2026-11-29) — benchmark + release v0.6.0
+
+- `scripts/bench.py` N=30 → `docs/evidence/bench-omni.json`: validate p50 1.33/p95 1.59 ms; jobs p50 1.30 ms; settings p50 1.19 ms; generation 521–532 ms/job (poll granularity incl.); pinned benchmark 510 ms; 0 retries.
+- Full demo re-run green (`docs/evidence/phase6-demo.log` DEMO_OK); backup re-verified.
+- Docs completed: API/DATA_MODEL/DESIGN_SYSTEM/SRS/TEST_PLAN/RUNBOOK/THREAT_MODEL/BENCHMARKS/DEMO_SCRIPT/INTERVIEW/RELEASE_v0.6.0/RTM; README with screenshots.
+- Closed the key-revocation gap found during doc review: GET /keys + DELETE /keys/{id} (last-key 409) + test.
+- 17/17 pytest; tsc clean; next build ok; 7 screenshots; a11y 0 issues on all 8 pages.
+- Release: commit + tag v0.6.0.

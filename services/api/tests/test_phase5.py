@@ -35,3 +35,16 @@ def test_audit_trail(tmp_path, monkeypatch):
     c.post("/workers", json={"name": "w", "capabilities": ["image"]}, headers=h)
     acts = [r[0] for r in m.db().execute("SELECT action FROM audit").fetchall()]
     assert "model.create" in acts
+
+
+def test_key_revoke(tmp_path, monkeypatch):
+    c, h, raw = fresh(tmp_path, monkeypatch)
+    second = c.post("/keys", json={"role": "admin"}, headers=h).json()
+    assert c.delete(f"/keys/{second['id']}", headers=h).json()["revoked"] is True
+    assert c.get("/models", headers={"X-API-Key": second["api_key"]}).status_code == 401
+    # cannot revoke the last active key
+    only = c.get("/keys", headers=h).json()["data"]
+    active = [k for k in only if not k.get("revoked")]
+    assert len(active) == 1
+    assert c.delete(f"/keys/{active[0]['id']}", headers=h).status_code == 409
+    assert c.delete("/keys/key_nope", headers=h).status_code == 404

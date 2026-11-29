@@ -674,3 +674,20 @@ def get_settings(request: Request, key=Depends(require("read"))):
         "gpu": "none-declared (no NVML on this host)",
         "retention": "assets referenced by outputs are retained (409 on delete); unreferenced assets may be deleted by managers",
     }
+
+
+
+
+@app.delete("/keys/{kid}", status_code=200)
+def revoke_key(kid: str, request: Request, key=Depends(require("manage"))):
+    if isinstance(key, JSONResponse):
+        return key
+    conn = db()
+    if conn.execute("SELECT id FROM api_keys WHERE id=?", (kid,)).fetchone() is None:
+        return problem(request, 404, "Not Found", "key")
+    if conn.execute("SELECT COUNT(*) FROM api_keys WHERE revoked=0").fetchone()[0] <= 1:
+        return problem(request, 409, "Conflict", "cannot revoke the last active key")
+    conn.execute("UPDATE api_keys SET revoked=1 WHERE id=?", (kid,))
+    conn.commit()
+    store.audit(conn, key.get("id", ""), "key.revoke", kid)
+    return {"id": kid, "revoked": True}
