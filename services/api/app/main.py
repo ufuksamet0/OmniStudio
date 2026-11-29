@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from . import assets as assets_, auth, config, dag, sched, store
+from . import assets as assets_, auth, benchplug, config, dag, sched, store
 from .errors import cid, problem
 
 app = FastAPI(title="OmniStudio", version="0.1.0")
@@ -508,3 +508,152 @@ def list_jobs(request: Request, key=Depends(require("read")), status: str = "", 
     q += " ORDER BY created_at DESC LIMIT ?"
     args.append(max(1, min(limit, 200)))
     return {"data": [dict(r) for r in db().execute(q, args).fetchall()]}
+
+
+class BenchIn(BaseModel):
+    model_config = {"protected_namespaces": ()}
+    modality: str = Field(max_length=16)
+    model_id: str = Field(default="", max_length=64)
+    prompt: str = Field(default="", max_length=2000)
+    params: dict = Field(default_factory=dict)
+    seed: int = Field(default=0, ge=0)
+
+
+@app.post("/benchmarks", status_code=201)
+def run_benchmark(body: BenchIn, request: Request, key=Depends(require("write"))):
+    if isinstance(key, JSONResponse):
+        return key
+    if body.modality not in MODALITIES:
+        return problem(request, 422, "Unprocessable", f"modality '{body.modality}' unsupported")
+    conn = db()
+    need, lic = 0, "demo"
+    if body.model_id:
+        m = conn.execute("SELECT vram_mb, license FROM models WHERE id=?", (body.model_id,)).fetchone()
+        if m is None:
+            return problem(request, 404, "Not Found", "model")
+        need, lic = m["vram_mb"], m["license"]
+    if not sched.eligible_workers(conn, body.modality, need):
+        return problem(request, 422, "Unprocessable", "no eligible worker for benchmark")
+    import secrets as _s
+    import time as _t
+
+    # A benchmark is a pinned generation job; the run records wall time + outputs.
+    job = JobIn(modality=body.modality, model_id=body.model_id, prompt=body.prompt,
+                params=body.params, seed=body.seed)
+    idem = f"bench-{_s.token_hex(8)}"
+    sub = submit_job(job, request, key, idem)
+    if isinstance(sub, JSONResponse):
+        return sub
+    rid = "bench_" + _s.token_hex(6)
+    conn.execute("INSERT INTO benchmark_runs(id, model_id, modality, prompt, seed, status, hardware, created_at, updated_at)"
+                 " VALUES(?,?,?,?,?,?,?, ?,?)",
+                 (rid, body.model_id, body.modality, body.prompt, body.seed, "running",
+                  benchplug.hardware_label(), int(_t.time()), int(_t.time())))
+    conn.commit()
+    t0 = _t.time()
+    jid = sub["id"]
+    terminal = None
+    for _ in range(max(1, config.JOB_TIMEOUT_SECS * 2)):
+        st = conn.execute("SELECT status FROM jobs WHERE id=?", (jid,)).fetchone()["status"]
+        if st in ("succeeded", "failed", "cancelled"):
+            terminal = st
+            break
+        _t.sleep(0.5)
+    wall_ms = int((_t.time() - t0) * 1000)
+    if terminal != "succeeded":
+        conn.execute("UPDATE benchmark_runs SET status='failed', failure=?, updated_at=? WHERE id=?",
+                     (f"job {terminal}", int(_t.time()), rid))
+        conn.commit()
+        return problem(request, 502, "Bad Gateway", f"benchmark job {terminal}")
+    out = conn.execute("SELECT asset_id FROM outputs WHERE job_id=?", (jid,)).fetchone()
+    a = conn.execute("SELECT bytes FROM assets WHERE id=?", (out["asset_id"],)).fetchone()
+    conn.execute("INSERT INTO benchmark_samples(run_id, wall_ms, output_bytes, at) VALUES(?,?,?,?)",
+                 (rid, wall_ms, a["bytes"], int(_t.time())))
+    conn.execute("UPDATE benchmark_runs SET status='succeeded', wall_ms=?, output_bytes=?,"
+                 " vram_reported_mb=?, updated_at=? WHERE id=?",
+                 (wall_ms, a["bytes"], need, int(_t.time()), rid))
+    conn.commit()
+    store.audit(conn, key.get("id", ""), "benchmark.run", rid)
+    return {"id": rid, "status": "succeeded", "wall_ms": wall_ms, "output_bytes": a["bytes"],
+            "vram_reported_mb": need, "vram_note": "declared by model registry (no NVML on this host)",
+            "hardware": benchplug.hardware_label(), "license": lic, "job_id": jid}
+
+
+@app.get("/benchmarks")
+def list_benchmarks(request: Request, key=Depends(require("read"))):
+    if isinstance(key, JSONResponse):
+        return key
+    return {"data": [dict(r) for r in db().execute(
+        "SELECT * FROM benchmark_runs ORDER BY created_at DESC LIMIT 100").fetchall()]}
+
+
+class PluginIn(BaseModel):
+    manifest: dict = Field(default_factory=dict)
+
+
+@app.post("/plugins/install", status_code=201)
+def install_plugin(body: PluginIn, request: Request, key=Depends(require("manage"))):
+    if isinstance(key, JSONResponse):
+        return key
+    ok, note = benchplug.check_manifest(body.manifest)
+    if not ok:
+        return problem(request, 422, "Unprocessable", note)
+    import json as _j
+    import secrets as _s
+    import time as _t
+
+    conn = db()
+    name, ver = body.manifest["name"], body.manifest["version"]
+    row = conn.execute("SELECT id FROM plugins WHERE name=?", (name,)).fetchone()
+    if row is None:
+        pid = "plg_" + _s.token_hex(6)
+        conn.execute("INSERT INTO plugins(id, name, created_at) VALUES(?,?,?)", (pid, name, int(_t.time())))
+    else:
+        pid = row["id"]
+    if conn.execute("SELECT version FROM plugin_versions WHERE plugin_id=? AND version=?",
+                    (pid, ver)).fetchone() is not None:
+        return problem(request, 409, "Conflict", f"plugin {name} v{ver} already installed")
+    conn.execute("INSERT INTO plugin_versions(plugin_id, version, manifest, created_at) VALUES(?,?,?,?)",
+                 (pid, ver, _j.dumps(body.manifest), int(_t.time())))
+    conn.commit()
+    store.audit(conn, key.get("id", ""), "plugin.install", f"{name}@{ver}")
+    return {"id": pid, "name": name, "version": ver, "status": "installed"}
+
+
+@app.get("/plugins")
+def list_plugins(request: Request, key=Depends(require("read"))):
+    if isinstance(key, JSONResponse):
+        return key
+    out = []
+    for p in db().execute("SELECT * FROM plugins ORDER BY created_at").fetchall():
+        vers = [r["version"] for r in db().execute(
+            "SELECT version FROM plugin_versions WHERE plugin_id=? ORDER BY created_at", (p["id"],)).fetchall()]
+        out.append({**dict(p), "versions": vers})
+    return {"data": out}
+
+
+@app.get("/outputs")
+def list_outputs(request: Request, key=Depends(require("read")), job_id: str = ""):
+    if isinstance(key, JSONResponse):
+        return key
+    q = "SELECT * FROM outputs ORDER BY created_at DESC LIMIT 100"
+    args: list = []
+    if job_id:
+        q = "SELECT * FROM outputs WHERE job_id=? ORDER BY created_at DESC LIMIT 100"
+        args = [job_id]
+    return {"data": [dict(r) for r in db().execute(q, args).fetchall()]}
+
+
+@app.get("/settings")
+def get_settings(request: Request, key=Depends(require("read"))):
+    if isinstance(key, JSONResponse):
+        return key
+    return {
+        "rate_limit_rpm": config.RATE_LIMIT_RPM,
+        "body_limit_bytes": config.BODY_LIMIT_BYTES,
+        "job_timeout_secs": config.JOB_TIMEOUT_SECS,
+        "signed_url_ttl_secs": config.SIGNED_URL_TTL,
+        "ffmpeg": config.FFMPEG_BIN,
+        "gpu": "none-declared (no NVML on this host)",
+        "retention": "assets referenced by outputs are retained (409 on delete); unreferenced assets may be deleted by managers",
+    }

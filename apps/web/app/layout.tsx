@@ -13,6 +13,9 @@ const NAV = [
   { href: "/models", label: "Models" },
   { href: "/fleet", label: "Fleet" },
   { href: "/assets", label: "Assets" },
+  { href: "/benchmarks", label: "Benchmarks" },
+  { href: "/plugins", label: "Plugins" },
+  { href: "/settings", label: "Settings" },
 ];
 
 export default function RootLayout({ children }: { children: ReactNode }) {

@@ -2,7 +2,15 @@
 
 > Sequential rule: 01-NexusAI, 02-Forge, 03-Sentinel, 04-Atlas, 05-Cortex RELEASED v0.6.0. 06-OmniStudio **ACTIVE**. 07-Pulse..10-Aegis BLOCKED until 06 sign-off.
 
-## Current phase: Phase 2 CLOSED (2026-11-29) — vertical slice live
+## Current phase: Phase 3 CLOSED (2026-11-29) — benchmark, plugins, retention + contracts
+
+- Benchmark: pinned model/seed/settings run (`POST /benchmarks`); wall time, output bytes, declared VRAM labeled "no NVML"; reproducibility proven (pinned rerun → byte-identical asset, CAS dedup).
+- Plugins: versioned manifest, semver + api_version + allowlisted ports; `code`/remote fields → 422; duplicate version → 409; manage-only install.
+- Retention: referenced outputs block asset delete (409); unreferenced deletable; policy in `GET /settings`.
+- Outputs listing (`GET /outputs?job_id=`), `GET /settings`, `migrations/001_init.sql`, `packages/contracts/openapi.yaml` (v0.3.0).
+- UI: +benchmarks/plugins/settings (8 pages); screenshots o-benchmarks/o-plugins (+settings taken); a11y 0 issues on all 8.
+- Fixed: orphaned `assets` DDL outside SCHEMA string (bare SQL + stray quote broke import — caught by clean-checkout import, fixed, verified from clean pycache).
+- 10/10 pytest green.
 
 Slice E2E (unattended `scripts/demo.sh` → `DEMO_OK`, `docs/evidence/phase2-demo.log`):
 model+worker → workflow validate (cycle rejected, port mismatch rejected, ComfyUI unsupported reported)

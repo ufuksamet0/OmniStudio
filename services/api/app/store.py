@@ -4,6 +4,8 @@ from __future__ import annotations
 import os
 import sqlite3
 
+from . import schema2 as _schema2
+
 SCHEMA = """
 PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS api_keys(
@@ -48,6 +50,7 @@ CREATE TABLE IF NOT EXISTS outputs(
   id TEXT PRIMARY KEY, job_id TEXT NOT NULL, modality TEXT NOT NULL,
   asset_id TEXT NOT NULL DEFAULT '', spec TEXT NOT NULL DEFAULT '{}',
   created_at INTEGER NOT NULL);
+""" + _schema2.SCHEMA2 + """
 CREATE TABLE IF NOT EXISTS assets(
   id TEXT PRIMARY KEY, sha256 TEXT NOT NULL UNIQUE, modality TEXT NOT NULL,
   bytes INTEGER NOT NULL DEFAULT 0, mime TEXT NOT NULL DEFAULT '',

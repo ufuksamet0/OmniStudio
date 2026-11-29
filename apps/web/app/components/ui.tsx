@@ -3,7 +3,7 @@ import { useState } from "react";
 
 export function toneFor(v: string): string {
   const x = (v || "").toLowerCase();
-  if (["succeeded", "active", "available", "ok"].includes(x)) return "ok";
+  if (["succeeded", "active", "available", "installed", "ok"].includes(x)) return "ok";
   if (["failed", "cancelled", "error"].includes(x)) return "err";
   return "warn";
 }

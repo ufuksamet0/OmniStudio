@@ -49,4 +49,13 @@ echo "== idempotency =="
 I1=$(curl -sf -X POST "$BASE/generate/audio" "${H[@]}" -H 'Idempotency-Key: demo-1' -d '{"prompt":"tone","seed":1}' | python3 -c "import sys,json;print(json.load(sys.stdin)['id'])")
 I2=$(curl -sf -X POST "$BASE/generate/audio" "${H[@]}" -H 'Idempotency-Key: demo-1' -d '{"prompt":"tone","seed":1}' | python3 -c "import sys,json;print(json.load(sys.stdin)['id'])")
 [ "$I1" = "$I2" ] || { echo "FAIL: idempotency"; exit 1; }
+echo "== benchmark =="
+BENCH=$(curl -sf -X POST "$BASE/benchmarks" "${H[@]}" -d "{\"modality\":\"image\",\"model_id\":\"$MID\",\"prompt\":\"red circle\",\"seed\":7,\"params\":{\"width\":256,\"height\":256}}"); echo "$BENCH" | head -c 300; echo
+echo "$BENCH" | grep -q '"status":"succeeded"' || { echo "FAIL: benchmark"; exit 1; }
+echo "== plugin install =="
+PLG=$(curl -sf -X POST "$BASE/plugins/install" "${H[@]}" -d '{"manifest":{"name":"upscaler-x","version":"1.0.0","api_version":"1","ports":[{"name":"image","type":"image"}]}}'); echo "$PLG" | head -c 200; echo
+echo "$PLG" | grep -q installed || { echo "FAIL: plugin"; exit 1; }
+EVIL=$(curl -s -o /dev/null -w "%{http_code}" -X POST "$BASE/plugins/install" "${H[@]}" -d '{"manifest":{"name":"evil","version":"1.0.0","api_version":"1","ports":[{"name":"x","type":"image"}],"code":"alert(1)"}}')
+[ "$EVIL" = 422 ] || { echo "FAIL: plugin code not rejected ($EVIL)"; exit 1; }
+echo "plugin code rejected ok"
 echo "DEMO_OK"

@@ -1,0 +1,28 @@
+openapi: 3.1.0
+info: {title: OmniStudio, version: 0.3.0}
+servers: [{url: http://localhost:8092}]
+paths:
+  /healthz: {get: {responses: {'200': {description: ok}}}}
+  /readyz: {get: {responses: {'200': {description: ready + ffmpeg + gpu note}}}}
+  /metrics: {get: {responses: {'200': {description: counts}}}}
+  /keys: {post: {responses: {'201': {}}}}, get: {responses: {'200': {}}}}
+  /models: {post: {responses: {'201': {}, '422': {}}}, get: {responses: {'200': {}}}}
+  /workflows/validate: {post: {responses: {'200': {description: valid + errors + order}}}}
+  /workflows: {post: {responses: {'201': {}, '422': {}}}, get: {responses: {'200': {}}}}
+  /workflows/import: {post: {responses: {'201': {description: nodes + unsupported report}}}}
+  /workers: {post: {responses: {'201': {}, '422': {}}}, get: {responses: {'200': {}}}}
+  /workers/heartbeat: {post: {responses: {'200': {}}}}
+  /jobs: {post: {responses: {'201': {}, '404': {}, '409': {}, '422': {}}}, get: {responses: {'200': {description: list}}}}
+  /jobs/{id}: {get: {responses: {'200': {}, '404': {}}}}
+  /jobs/{id}/cancel: {post: {responses: {'200': {}, '404': {}, '409': {}}}}
+  /jobs/{id}/events: {get: {responses: {'200': {description: cursor pagination}}}}
+  /generate/{modality}: {post: {responses: {'201': {}, '404': {}, '422': {}}}}
+  /outputs: {get: {responses: {'200': {}}}}
+  /assets: {get: {responses: {'200': {}}}}
+  /assets/{id}/download: {get: {responses: {'200': {}, '403': {description: bad/expired signature}, '404': {}}}}
+  /assets/{id}: {delete: {responses: {'200': {}, '404': {}, '409': {description: referenced}}}}
+  /signed/{id}: {get: {responses: {'200': {description: expiring URL}}}}
+  /benchmarks: {post: {responses: {'201': {}, '404': {}, '422': {}, '502': {}}}, get: {responses: {'200': {}}}}
+  /plugins/install: {post: {responses: {'201': {}, '409': {}, '422': {}}}}
+  /plugins: {get: {responses: {'200': {}}}}
+  /settings: {get: {responses: {'200': {description: limits + retention}}}}
