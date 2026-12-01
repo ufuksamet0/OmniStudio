@@ -93,3 +93,6 @@ Phase 1: scaffold (FastAPI app, config, keys+roles, SQLite store, pytest, CI, Do
 ## AI + Motion pass (2026-12-01)
 - AI provider: CV/AIprovider.md via scripts/ai_env.sh (AI_BASE_URL/AI_API_KEY/AI_MODEL, secret never in code). Live provider: Muse Spark 1.2 Contributor at https://api.meta.ai/v1; stub fallback labeled.
 - MotionUI: 120-200ms ease-out utilities + prefers-reduced-motion support (web _product/product.css or native Motion.swift for 09-Aura).
+
+## Worker fix (2026-12-01)
+- `app/sched.py`: worker `Popen(cwd=services/api)`; previously cwd-dependent and failed (`worker exit 1`) when pytest ran from repo root. Verified from CV root: `19 passed`.
