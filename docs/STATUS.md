@@ -89,3 +89,7 @@ Phase 1: scaffold (FastAPI app, config, keys+roles, SQLite store, pytest, CI, Do
 - Closed the key-revocation gap found during doc review: GET /keys + DELETE /keys/{id} (last-key 409) + test.
 - 17/17 pytest; tsc clean; next build ok; 7 screenshots; a11y 0 issues on all 8 pages.
 - Release: commit + tag v0.6.0.
+
+## AI + Motion pass (2026-12-01)
+- AI provider: CV/AIprovider.md via scripts/ai_env.sh (AI_BASE_URL/AI_API_KEY/AI_MODEL, secret never in code). Live provider: Muse Spark 1.2 Contributor at https://api.meta.ai/v1; stub fallback labeled.
+- MotionUI: 120-200ms ease-out utilities + prefers-reduced-motion support (web _product/product.css or native Motion.swift for 09-Aura).
