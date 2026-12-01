@@ -96,3 +96,9 @@ Phase 1: scaffold (FastAPI app, config, keys+roles, SQLite store, pytest, CI, Do
 
 ## Worker fix (2026-12-01)
 - `app/sched.py`: worker `Popen(cwd=services/api)`; previously cwd-dependent and failed (`worker exit 1`) when pytest ran from repo root. Verified from CV root: `19 passed`.
+
+## Full-pass (2026-12-01) — backend/UI/bench, stub-safe
+- Media stub test `tests/test_ai_stub.py` PASS: image/audio/model3d succeed procedurally with raw sockets blocked (live mesh/diffusers path untouched, recorded blocked-pending-key).
+- Bench: `docs/evidence/bench-omni-2026-12-01.json` N=30 API p50 ~1ms; generation walls image 518.9ms / audio 514.3ms / video 1034.6ms / model3d 533.2ms, pinned 510ms (Apple M2, no NVML).
+- Suite: 20 passed (venv, incl. new stub test; earlier cwd-dependent worker failures fixed via services/api cwd).
+- MotionUI `om-*` + web build ok.

@@ -1,0 +1,57 @@
+{
+  "n": 30,
+  "api_ms": {
+    "validate": {
+      "min": 0.95,
+      "p50": 1.08,
+      "p95": 1.29,
+      "p99": 13.94,
+      "max": 13.94
+    },
+    "list": {
+      "min": 0.85,
+      "p50": 0.98,
+      "p95": 1.11,
+      "p99": 1.23,
+      "max": 1.23
+    },
+    "settings": {
+      "min": 0.81,
+      "p50": 0.98,
+      "p95": 1.08,
+      "p99": 1.13,
+      "max": 1.13
+    }
+  },
+  "generate_wall_ms": {
+    "image": {
+      "wall_ms": 518.9,
+      "status": "succeeded",
+      "events": 4
+    },
+    "audio": {
+      "wall_ms": 514.3,
+      "status": "succeeded",
+      "events": 4
+    },
+    "video": {
+      "wall_ms": 1034.6,
+      "status": "succeeded",
+      "events": 10
+    },
+    "model3d": {
+      "wall_ms": 533.2,
+      "status": "succeeded",
+      "events": 4
+    }
+  },
+  "pinned_benchmark": {
+    "wall_ms": 510,
+    "output_bytes": 5302,
+    "vram_reported_mb": 2000,
+    "status": "succeeded"
+  },
+  "rate_limited_retries": 0,
+  "hardware": "Apple M2, no NVML (declared VRAM only)",
+  "note": "sequential; generation wall includes 0.5s status-poll granularity + subprocess spawn"
+}
