@@ -1,3 +1,5 @@
+import AccessBar from "./_product/AccessBar";
+import "./_product/product.css";
 import type { ReactNode } from "react";
 import "./globals.css";
 import Nav from "./components/nav";
@@ -9,6 +11,7 @@ export const metadata = {
 
 const NAV = [
   { href: "/", label: "Studio" },
+  { href: "/workflows", label: "Workflows" },
   { href: "/queue", label: "Queue" },
   { href: "/models", label: "Models" },
   { href: "/fleet", label: "Fleet" },
@@ -28,7 +31,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             <div className="brand"><span className="dot" aria-hidden="true" />OmniStudio</div>
             <Nav items={NAV} />
           </aside>
-          <main id="main" className="main">{children}</main>
+          <main id="main" className="main"><AccessBar />{children}</main>
         </div>
       </body>
     </html>

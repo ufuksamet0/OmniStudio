@@ -1,8 +1,9 @@
-export const API_BASE = process.env.NEXT_PUBLIC_API || "http://localhost:8092";
+import { apiFetch } from "../app/_product/client";
+export const API_BASE = process.env.NEXT_PUBLIC_API || "/backend";
 
 export async function getJSON<T>(path: string, key?: string): Promise<{ data: T | null; error: string | null }> {
   try {
-    const res = await fetch(`${API_BASE}${path}`, { cache: "no-store", headers: key ? { "X-API-Key": key } : undefined });
+    const res = await apiFetch(`${API_BASE}${path}`, { cache: "no-store", headers: key ? { "X-API-Key": key } : undefined });
     if (!res.ok) {
       let detail = res.statusText;
       try { detail = (await res.json()).detail || detail; } catch { /* non-JSON */ }

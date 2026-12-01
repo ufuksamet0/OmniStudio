@@ -1,20 +1,24 @@
 "use client";
+import { useAccessKey } from "../_product/useAccessKey";
+import { apiFetch } from "../_product/client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { API_BASE } from "../../lib/api";
 import { CommitField, Empty, ErrorPanel } from "../components/ui";
 
 export default function SettingsPage() {
-  const [key, setKey] = useState("");
+  const [key, setKey] = useAccessKey();
   const [settings, setSettings] = useState<Record<string, string | number> | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => { if (key) void load(key); }, [key]);
 
   async function load(k: string) {
     setKey(k);
     if (!k) return;
     setError(null);
     try {
-      const res = await fetch(`${API_BASE}/settings`, { headers: { "X-API-Key": k } });
+      const res = await apiFetch(`${API_BASE}/settings`, { headers: { "X-API-Key": k } });
       if (!res.ok) {
         setSettings(null);
         setError(`${res.status}: ${(await res.json().catch(() => ({}))).detail || res.statusText}`);

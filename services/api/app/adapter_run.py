@@ -6,6 +6,7 @@ Usage: python -m app.adapter_run <spec.json> <workdir>
 from __future__ import annotations
 
 import json
+import os
 import sys
 
 
@@ -23,6 +24,18 @@ def main() -> int:
     prompt, seed = spec.get("prompt", ""), int(spec.get("seed", 0))
     params = spec.get("params", {})
     try:
+        if os.getenv("MEDIA_BACKEND") == "diffusers":
+            from .diffusion import generate
+            emit(wd, "model", 5, "Loading the configured local model")
+            data, mime, metadata = generate(modality, prompt, seed, params, wd)
+            from .workflow_runtime import postprocess
+            data,mime=postprocess(data,mime,spec.get("postprocess",[]),wd,spec["ffmpeg"])
+            with open(f"{wd}/out.bin", "wb") as output: output.write(data)
+            with open(f"{wd}/result.json", "w") as result: json.dump({"mime": mime, "modality": modality, **metadata}, result)
+            emit(wd, "done", 100)
+            return 0
+        if os.getenv("MEDIA_BACKEND", "demo") != "demo":
+            raise ValueError("Unsupported MEDIA_BACKEND; use diffusers or explicit demo mode")
         if modality == "image":
             emit(wd, "plan", 10)
             data = adapters.render_image(prompt, seed, params.get("width", 512), params.get("height", 512))
@@ -45,7 +58,6 @@ def main() -> int:
             emit(wd, "done", 100)
             json.dump({"mime": "model/gltf+json", "modality": "model3d"}, open(f"{wd}/result.json", "w"))
         elif modality == "video":
-            import os
 
             n, fps = int(params.get("frames", 8)), int(params.get("fps", 8))
             frames = []
@@ -59,6 +71,14 @@ def main() -> int:
             json.dump({"mime": "video/mp4", "modality": "video"}, open(f"{wd}/result.json", "w"))
         else:
             raise ValueError(f"unsupported modality '{modality}' (comfy/diffusers queued)")
+        if spec.get("postprocess"):
+            from .workflow_runtime import postprocess
+            with open(f"{wd}/out.bin","rb") as source: data=source.read()
+            result=json.load(open(f"{wd}/result.json"))
+            data,mime=postprocess(data,result["mime"],spec["postprocess"],wd,spec["ffmpeg"])
+            with open(f"{wd}/out.bin","wb") as output:output.write(data)
+            result["mime"]=mime
+            with open(f"{wd}/result.json","w") as output:json.dump(result,output)
         return 0
     except Exception as e:
         json.dump({"error": str(e)[:500]}, open(f"{wd}/result.json", "w"))

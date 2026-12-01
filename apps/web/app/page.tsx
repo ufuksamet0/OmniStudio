@@ -1,4 +1,6 @@
 "use client";
+import { useAccessKey } from "./_product/useAccessKey";
+import { apiFetch } from "./_product/client";
 
 import { useState } from "react";
 import { API_BASE } from "../lib/api";
@@ -10,7 +12,7 @@ type Ev = { seq: number; type: string; payload: { stage?: string; pct?: number; 
 const MODS = ["image", "audio", "video", "model3d"];
 
 export default function StudioPage() {
-  const [key, setKey] = useState("");
+  const [key, setKey] = useAccessKey();
   const [mod, setMod] = useState("image");
   const [prompt, setPrompt] = useState("red circle");
   const [seed, setSeed] = useState("7");
@@ -23,7 +25,7 @@ export default function StudioPage() {
     e.preventDefault();
     setBusy(true); setError(null); setJob(null); setPct(0);
     try {
-      const res = await fetch(`${API_BASE}/generate/${mod}`, {
+      const res = await apiFetch(`${API_BASE}/generate/${mod}`, {
         method: "POST",
         headers: { "X-API-Key": key, "Content-Type": "application/json" },
         body: JSON.stringify({ prompt, seed: Number(seed) || 0 }),
@@ -36,12 +38,12 @@ export default function StudioPage() {
       const j = body as Job;
       setJob(j);
       // Poll until terminal (slice: jobs finish in seconds).
-      for (let i = 0; i < 120; i++) {
+      for (let i = 0; i < 900; i++) {
         await new Promise((r) => setTimeout(r, 1000));
-        const jr = await fetch(`${API_BASE}/jobs/${j.id}`, { headers: { "X-API-Key": key } });
+        const jr = await apiFetch(`${API_BASE}/jobs/${j.id}`, { headers: { "X-API-Key": key } });
         const jd = (await jr.json()) as Job;
         setJob(jd);
-        const er = await fetch(`${API_BASE}/jobs/${j.id}/events`, { headers: { "X-API-Key": key } });
+        const er = await apiFetch(`${API_BASE}/jobs/${j.id}/events`, { headers: { "X-API-Key": key } });
         const evs = ((await er.json()).data ?? []) as Ev[];
         const last = [...evs].reverse().find((x) => x.type === "progress" && typeof x.payload.pct === "number");
         if (last?.payload.pct != null) setPct(last.payload.pct);
@@ -57,7 +59,7 @@ export default function StudioPage() {
   return (
     <>
       <h1>Studio</h1>
-      <p className="lede">Generate with deterministic demo adapters (real FFmpeg for video). Same seed + prompt → byte-identical asset.</p>
+      <p className="lede">Create images, speech, video and simple 3D assets with your configured runtime. Local models must be installed before generation.</p>
       <form onSubmit={run}>
         <CommitField id="apikey" type="password" label="API key" placeholder="os_…" value={key}
           onCommit={setKey} hint="Applied on Enter/blur. Bootstrap the first key with POST /keys." />

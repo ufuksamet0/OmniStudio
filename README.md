@@ -1,35 +1,46 @@
-# OmniStudio — multimodal generative media workflow and job platform
+# OmniStudio — yerel medya üretimi
 
-Typed workflow DAGs → capability/VRAM-aware scheduling → isolated subprocess execution → verified, content-addressed assets → pinned benchmarks. Deterministic local adapters where no GPU exists; **real FFmpeg** for media conversion.
+Gerçek diffusion görsel/video adaptörleri, yerel konuşma, doğrulanmış model üretimi glTF, sabit workflow ve kalıcı iş/asset kayıtları.
 
-![Studio](docs/screenshots/o-studio.png)
-![Queue](docs/screenshots/o-queue.png)
+Ürünleştirme uygulanıyor. Derleme, birim testi ve canlı kanıtlar ayrı izlenir; bu sürüm tüm kabul testleri tamamlanmış bir final release olarak etiketlenmedi.
 
-## Quick start (<3 min)
+## Bağımsız kurulum
 
-```bash
-cd services/api
-python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
-DATA_DIR=/tmp/om-data .venv/bin/python -m uvicorn app.main:app --port 8092
-# new terminal:
-KEY=$(curl -sf -X POST localhost:8092/keys -d '{"name":"demo"}' | python3 -c "import sys,json;print(json.load(sys.stdin)['api_key'])")
-BASE_URL=http://localhost:8092 ATLAS_KEY="$KEY" bash /Users/ufuksamet/Desktop/CV/06-OmniStudio/scripts/demo.sh  # DEMO_OK
-# web console:
-cd apps/web && NEXT_PUBLIC_API=http://localhost:8092 npx next start -p 3000
+macOS, Linux veya Windows üzerinde Python 3.12+ ve Linux container çalıştırabilen Docker Desktop/Engine + Compose gerekir. Bu klasör diğer dokuz proje olmadan kullanılabilir.
+
+```sh
+python3 scripts/product.py up --build -d
 ```
 
-Demo: model+worker → DAG validate (cycle rejected) → image job → progress → signed PNG download → dedup → video cancel → idempotency → benchmark → plugin (evil rejected).
-Evidence: `docs/evidence/phase6-demo.log`, `bench-omni.json`, `omni-backup.tgz`; screenshots `docs/screenshots/o-*.png`; docs `DEMO_SCRIPT.md`, `INTERVIEW.md`, `RELEASE_v0.6.0.md`, `BENCHMARKS.md`.
+Windows PowerShell'de aynı komutu `python` ile çalıştırın. Arayüz: http://localhost:3006. İlk açılışta **Create owner access**, ardından anahtarı **Copy access key for recovery** ile güvenli biçimde saklayın. Anahtar tarayıcı sekmesi oturumunda tutulur.
 
-## Roles
+Sağlayıcı için `AI_PROVIDER_FILE` ortam değişkenini özel dosyanıza ayarlayın. CV paketi içinde üst klasördeki AIprovider.md otomatik okunur. Dosya biçimi `baseurl=...`, `api=...`, `model id=...`; alternatif olarak AI_BASE_URL, AI_API_KEY, AI_MODEL ortam değişkenlerini kullanın. Kimlik bilgilerini repoya eklemeyin. Web'de sağlayıcı yapılandırması yetkili ve gerekli bağlamın dışarı gönderilmesini belirler. Normal testler sağlayıcıya çağrı yapmaz.
 
-owner/admin: manage; member: write; viewer: read. First POST /keys bootstraps owner (reveal-once, hashed); DELETE /keys/{id} revokes (last-key protected).
+Demo için açıkça `AI_MODE=demo` kullanın. OmniStudio medya demosu ayrıca `MEDIA_BACKEND=demo` ister. Ürün profili model hatasında sentetik başarıya dönmez. `.env.example` port ve yerel model ayarlarını açıklar. Python sağlayıcı istemcilerinde `AI_DAILY_REQUEST_LIMIT` varsayılanı 1000 dış istek/UTC gündür; 0 dış çağrıyı kapatır.
 
-## Profiles
+## İşletim ve yedek
 
-- Minimal: SQLite-WAL + in-process scheduler + subprocess workers + local CAS dir.
-- Advanced: `infra/docker-compose.yml` (api + volume). Redis/Celery/MinIO/Postgres = queued behind typed seams.
+```sh
+python3 scripts/product.py ps
+python3 scripts/product.py logs --tail 100
+python3 scripts/product.py backup ../06-OmniStudio-backup.tar.gz
+python3 scripts/product.py restore ../06-OmniStudio-backup.tar.gz --target ../06-OmniStudio-restored
+python3 scripts/product.py stop
+python3 scripts/product.py start
+```
 
-## Honest limits
+Yedek komutu tutarlılık için bu ürünün servislerini durdurur, /data ve /work volume içeriğini alır ve önceden çalışan servisleri yeniden başlatır. Model cache'i hariçtir. Kurulum şifreleme/imza anahtarları yedeğe dahildir; arşivi özel saklayın. Restore yalnız boş ayrı dizine çıkarır ve SHA-256 kontrol eder; çalışan volume'u otomatik değiştirmez. `down -v` veriyi siler; rutin durdurmada kullanmayın.
 
-Deterministic demo adapters (prompt steers hash-derived pixels — labeled, not diffusion); VRAM declared, never measured (no NVML); single node; sequential bench; no demo video (script + log instead).
+## Mimari
+
+FastAPI + SQLite, subprocess worker, FFmpeg/Pillow, isteğe bağlı PyTorch/Diffusers, Next.js. Her kurulum tek API replika kullanır. Veritabanı, anahtarlar, model ayarları ve volume'lar diğer projelerden bağımsızdır. API ve web host portları varsayılan olarak loopback'e bağlanır.
+
+## Portföy senaryosu
+
+Fleet kaydı → model kurulumu → Studio veya Workflow → Queue → Assets imzalı indirme.
+
+## Doğrulama ve açık sınırlar
+
+Yerel görsel üretimi gerçek çıktı ile doğrulandı. 8 GB makinede büyük video modeli doğrulanmadı; CPU/MPS video için en az 16 GB profil uygulanır. CUDA ayrıca doğrulanmalı. macOS üzerinde yerel kontroller yürütülüyor. Linux/macOS/Windows için eklenen CI iş akışları henüz uzakta çalıştırılmadı; tüm host platformları doğrulanmış sayılmaz. Güncel kanıtlar `docs/evidence/` altında, açık madde envanteri `docs/PRODUCTIZATION_AUDIT.md` dosyasındadır.
+
+Eski faz belgeleri [LEGACY_README](docs/LEGACY_README.md) altında tarihsel kayıt olarak korunur; eski demo/üçüncü taraf entegrasyon iddiaları yeni profilin kanıtı değildir.

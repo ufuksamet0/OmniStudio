@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import time
+import asyncio
 
 from fastapi import Depends, FastAPI, Header, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -20,25 +21,25 @@ app.add_middleware(
     max_age=600,
 )
 
+_request_lock = asyncio.Lock()
 _conn = None
 _RL: dict = {"buckets": {}}
 
 
 @app.on_event("startup")
 def _startup_sweep() -> None:
-    # Orphaned workdirs (kill -9 / process exit kills daemon monitors before
-    # their finally runs). Sweep ours by prefix; never touch anything else.
-    import glob as _g
-    import os as _os
-    import shutil as _sh
-
-    swept = 0
-    for d in _g.glob(_os.path.join(_os.environ.get("TMPDIR", "/tmp"), "omni-job-*")):
-        if _os.path.isdir(d):
-            _sh.rmtree(d, ignore_errors=True)
-            swept += 1
-    if swept:
-        print(f"startup: swept {swept} orphaned job workdirs")
+    import os
+    import shutil
+    from pathlib import Path
+    # Single API replica owns this database and these worker directories.
+    conn = db()
+    for job in conn.execute("SELECT id FROM jobs WHERE status IN ('queued','running')").fetchall():
+        sched.transition(conn, job["id"], "failed", "Service restarted during execution; retry explicitly")
+    conn.execute("UPDATE jobs SET worker_id='' WHERE status IN ('failed','cancelled','succeeded')")
+    conn.commit()
+    work_root = Path(os.environ.get("DATA_DIR", config.DATA_DIR))/"job-temp"
+    if work_root.exists():
+        shutil.rmtree(work_root)
 
 
 def db():
@@ -92,7 +93,8 @@ async def guardrails(request: Request, call_next):
         return resp
     b.append(now)
     _RL["buckets"][_identity(request)] = b
-    resp = await call_next(request)
+    async with _request_lock:
+        resp = await call_next(request)
     resp.headers["X-Request-ID"] = cid(request)
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["X-Frame-Options"] = "DENY"
@@ -337,6 +339,14 @@ def submit_job(body: JobIn, request: Request, key=Depends(require("write")),
         dup = conn.execute("SELECT * FROM jobs WHERE idem=?", (idempotency_key,)).fetchone()
         if dup is not None:
             return {"id": dup["id"], "status": dup["status"], "deduplicated": True}
+    import json as _j
+    from .workflow_runtime import compile_workflow
+    try:
+        prompt, seed, parameters, workflow = compile_workflow(conn, body.workflow_id, body.modality, body.prompt, body.seed, body.params)
+    except (ValueError, TypeError, KeyError) as error:
+        return problem(request, 422, "Invalid Workflow", str(error))
+    revision = conn.execute("SELECT rev,params FROM model_revisions WHERE model_id=? ORDER BY rev DESC LIMIT 1", (body.model_id,)).fetchone() if body.model_id else None
+    pinned_model = {"revision": revision["rev"], "params": _j.loads(revision["params"])} if revision else None
     need = 0
     if body.model_id:
         m = conn.execute("SELECT vram_mb FROM models WHERE id=?", (body.model_id,)).fetchone()
@@ -356,8 +366,8 @@ def submit_job(body: JobIn, request: Request, key=Depends(require("write")),
     conn.execute("INSERT INTO jobs(id, workflow_id, modality, model_id, spec, status, priority, seed, idem, created_at, updated_at)"
                  " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                  (jid, body.workflow_id, body.modality, body.model_id,
-                  _j.dumps({"prompt": body.prompt, "params": body.params}),
-                  "queued", body.priority, body.seed, idempotency_key, int(_t.time()), int(_t.time())))
+                  _j.dumps({"prompt": prompt, "params": parameters, "workflow": workflow, "model": pinned_model}),
+                  "queued", body.priority, seed, idempotency_key, int(_t.time()), int(_t.time())))
     conn.commit()
     cur = conn.execute("UPDATE jobs SET status='running', worker_id=?, updated_at=? WHERE id=? AND status='queued'",
                        (cands[0]["id"], int(_t.time()), jid))
@@ -691,3 +701,36 @@ def revoke_key(kid: str, request: Request, key=Depends(require("manage"))):
     conn.commit()
     store.audit(conn, key.get("id", ""), "key.revoke", kid)
     return {"id": kid, "revoked": True}
+
+
+@app.post("/jobs/{jid}/retry", status_code=201)
+def retry_job(jid: str, request: Request, key=Depends(require("write"))):
+    if isinstance(key, JSONResponse):
+        return key
+    job = db().execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone()
+    if not job:
+        return problem(request, 404, "Not Found", "job")
+    if job["status"] not in ("failed", "cancelled"):
+        return problem(request, 409, "Conflict", "Only failed or cancelled jobs can be retried")
+    import json
+    spec = json.loads(job["spec"])
+    return submit_job(JobIn(modality=job["modality"], model_id=job["model_id"],
+                            prompt=spec.get("prompt", ""), params=spec.get("params", {}),
+                            seed=job["seed"], priority=job["priority"]), request, key, None)
+
+
+@app.get("/runtime")
+def runtime_status(request: Request, key=Depends(require("read"))):
+    if isinstance(key, JSONResponse): return key
+    import importlib.util, os, json, platform, shutil
+    from pathlib import Path
+    from .hardware import memory_bytes
+    from .model_setup import PRESETS
+    root=Path(os.getenv("HF_HOME",str(Path(os.getenv("DATA_DIR",config.DATA_DIR))/"models")))
+    models={}
+    for modality,preset in PRESETS.items():
+        filename=root/(modality+"-installed.json")
+        models[modality]={**preset,"installed":filename.exists()}
+        if filename.exists():
+            manifest=json.loads(filename.read_text());models[modality]["revision"]=manifest.get("revision")
+    return {"backend":os.getenv("MEDIA_BACKEND","demo"),"platform":platform.system(),"memoryBytes":memory_bytes(),"diffusersInstalled":importlib.util.find_spec("diffusers") is not None,"speechAvailable":bool(shutil.which("espeak-ng") or shutil.which("say")),"models":models}

@@ -1,22 +1,26 @@
 "use client";
+import { useAccessKey } from "../_product/useAccessKey";
+import { apiFetch } from "../_product/client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { API_BASE } from "../../lib/api";
 import { Badge, CommitField, Empty, ErrorPanel } from "../components/ui";
 
 type Job = { id: string; modality: string; status: string; worker_id: string; priority: number };
 
 export default function QueuePage() {
-  const [key, setKey] = useState("");
+  const [key, setKey] = useAccessKey();
   const [jobs, setJobs] = useState<Job[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => { if (key) void load(key); }, [key]);
 
   async function load(k: string) {
     setKey(k);
     if (!k) return;
     setError(null);
     try {
-      const res = await fetch(`${API_BASE}/jobs?limit=50`, { headers: { "X-API-Key": k } });
+      const res = await apiFetch(`${API_BASE}/jobs?limit=50`, { headers: { "X-API-Key": k } });
       if (!res.ok) {
         setJobs(null);
         setError(`${res.status}: ${(await res.json().catch(() => ({}))).detail || res.statusText}`);
@@ -30,11 +34,15 @@ export default function QueuePage() {
 
   async function cancel(id: string) {
     if (!confirm(`Cancel job ${id}? The worker process will be terminated.`)) return;
-    const res = await fetch(`${API_BASE}/jobs/${id}/cancel`, {
+    const res = await apiFetch(`${API_BASE}/jobs/${id}/cancel`, {
       method: "POST", headers: { "X-API-Key": key, "Content-Type": "application/json" },
     });
     if (!res.ok) setError(`${res.status}: ${(await res.json().catch(() => ({}))).detail || res.statusText}`);
     else await load(key);
+  }
+
+  async function retry(id: string) {
+    try { const response = await apiFetch(`${API_BASE}/jobs/${id}/retry`, {method: "POST"}); if (!response.ok) throw new Error((await response.json()).detail || "Retry failed"); await load(key); } catch(error) {setError(String(error));}
   }
 
   return (
@@ -57,7 +65,7 @@ export default function QueuePage() {
                 <td className="mono">{j.modality}</td>
                 <td><Badge value={j.status} /></td>
                 <td className="mono">{j.worker_id || "—"}</td>
-                <td>{["queued", "running"].includes(j.status) && <button className="btn" onClick={() => cancel(j.id)}>Cancel</button>}</td>
+                <td>{["queued", "running"].includes(j.status) && <button className="btn" onClick={() => cancel(j.id)}>Cancel</button>}{["failed", "cancelled"].includes(j.status) && <button className="btn" onClick={() => retry(j.id)}>Retry as new job</button>}</td>
               </tr>
             ))}
           </tbody>

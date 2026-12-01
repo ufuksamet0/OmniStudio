@@ -1,22 +1,26 @@
 "use client";
+import { useAccessKey } from "../_product/useAccessKey";
+import { apiFetch } from "../_product/client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { API_BASE } from "../../lib/api";
 import { Badge, CommitField, Empty, ErrorPanel } from "../components/ui";
 
 type Plugin = { id: string; name: string; status: string; versions: string[] };
 
 export default function PluginsPage() {
-  const [key, setKey] = useState("");
+  const [key, setKey] = useAccessKey();
   const [list, setList] = useState<Plugin[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => { if (key) void load(key); }, [key]);
 
   async function load(k: string) {
     setKey(k);
     if (!k) return;
     setError(null);
     try {
-      const res = await fetch(`${API_BASE}/plugins`, { headers: { "X-API-Key": k } });
+      const res = await apiFetch(`${API_BASE}/plugins`, { headers: { "X-API-Key": k } });
       if (!res.ok) {
         setList(null);
         setError(`${res.status}: ${(await res.json().catch(() => ({}))).detail || res.statusText}`);

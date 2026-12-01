@@ -1,0 +1,8 @@
+# Optional real local image/video inference runtime
+diffusers==0.43.0
+transformers==5.24.1
+accelerate==1.16.0
+torch==2.15.0
+safetensors==0.8.0
+imageio==2.38.2
+imageio-ffmpeg==0.8.2
