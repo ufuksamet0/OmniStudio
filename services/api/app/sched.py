@@ -114,6 +114,8 @@ def eligible_workers(conn: sqlite3.Connection, modality: str, need_vram: int) ->
             continue
         running = conn.execute("SELECT COUNT(*) FROM jobs WHERE worker_id=? AND status='running'",
                                (w["id"],)).fetchone()[0]
+        if running >= max(1, int(os.getenv("MAX_JOBS_PER_WORKER", "1"))):
+            continue
         # Each running job is assumed to hold an equal share; simple, documented.
         free = w["vram_mb"] - running * max(1, need_vram)
         if free >= need_vram:
@@ -127,30 +129,51 @@ def _monitor(db_path: str, job_id: str, timeout: int, base_dir: str, ffmpeg: str
 
     conn = _s.connect(db_path)
     conn.row_factory = _s.Row
-    wd = tempfile.mkdtemp(prefix="omni-job-")
+    work_root = os.path.join(os.path.dirname(db_path), "job-temp")
+    os.makedirs(work_root, exist_ok=True)
+    wd = tempfile.mkdtemp(prefix="job-", dir=work_root)
+    child = None
+    def stop_child():
+        if child is None or child.poll() is not None: return
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/PID", str(child.pid), "/T", "/F"], capture_output=True, timeout=15)
+        else:
+            import signal
+            os.killpg(child.pid, signal.SIGKILL)
+        child.wait(timeout=15)
     try:
         job = conn.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
         body = json.loads(job["spec"] or "{}")
+        pinned_model = body.get("model")
+        model_params = pinned_model.get("params", {}) if pinned_model else {}
+        execution_params = {**body.get("params", {})}
+        if "repository" in model_params:
+            execution_params["repository"] = model_params["repository"]
+        else:
+            execution_params.pop("repository", None)
         child_spec = {"modality": job["modality"], "prompt": body.get("prompt", ""),
-                      "seed": job["seed"], "params": body.get("params", {}), "ffmpeg": ffmpeg}
+                      "seed": job["seed"], "params": execution_params, "ffmpeg": ffmpeg, "postprocess": execution_params.pop("_postprocess", [])}
         with open(os.path.join(wd, "spec.json"), "w") as f:
             json.dump(child_spec, f)
+        api_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         child = subprocess.Popen([sys.executable, "-m", "app.adapter_run",
                                   os.path.join(wd, "spec.json"), wd],
-                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                 cwd=api_root,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 start_new_session=os.name != "nt", creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0)
         start, last_size = time.time(), 0
         while True:
             if time.time() - start > timeout:
-                child.kill()
+                stop_child()
                 transition(conn, job_id, "failed", f"timeout after {timeout}s")
                 return
             st = conn.execute("SELECT status FROM jobs WHERE id=?", (job_id,)).fetchone()["status"]
             if st == "cancelled":
-                child.kill()
+                stop_child()
                 try:
                     child.wait(timeout=5)
                 except Exception:
-                    child.kill()
+                    stop_child()
                 emit(conn, job_id, "cancelled", {"note": "worker terminated safely"})
                 return
             try:
@@ -182,6 +205,7 @@ def _monitor(db_path: str, job_id: str, timeout: int, base_dir: str, ffmpeg: str
                 return
             time.sleep(0.2)
     finally:
+        stop_child()
         conn.execute("UPDATE jobs SET worker_id='' WHERE id=?", (job_id,))
         conn.commit()
         shutil.rmtree(wd, ignore_errors=True)
@@ -199,7 +223,7 @@ def finish_success(conn, job_id: str, data: bytes, mime: str, modality: str, bas
         return
     try:
         rec = _a.store_asset(conn, base_dir, data, mime, modality,
-                             {"job_id": job_id, "adapter": "demo", "at": int(time.time())})
+                             {"job_id": job_id, "adapter": os.getenv("MEDIA_BACKEND", "demo"), "at": int(time.time())})
     except ValueError as e:
         transition(conn, job_id, "failed", str(e))
         return
