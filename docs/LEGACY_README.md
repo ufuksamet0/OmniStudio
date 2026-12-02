@@ -13,7 +13,7 @@ python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
 DATA_DIR=/tmp/om-data .venv/bin/python -m uvicorn app.main:app --port 8092
 # new terminal:
 KEY=$(curl -sf -X POST localhost:8092/keys -d '{"name":"demo"}' | python3 -c "import sys,json;print(json.load(sys.stdin)['api_key'])")
-BASE_URL=http://localhost:8092 ATLAS_KEY="$KEY" bash /Users/ufuksamet/Desktop/CV/06-OmniStudio/scripts/demo.sh  # DEMO_OK
+BASE_URL=http://localhost:8092 ATLAS_KEY="$KEY" bash 06-OmniStudio/scripts/demo.sh  # DEMO_OK
 # web console:
 cd apps/web && NEXT_PUBLIC_API=http://localhost:8092 npx next start -p 3000
 ```
